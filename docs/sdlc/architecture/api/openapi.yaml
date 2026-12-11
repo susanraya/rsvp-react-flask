@@ -2,6 +2,363 @@
 openapi: 3.1.0
 info:
   title: rsvp react flask
-  version: architecture-v0
+  version: architecture-v1
   description: Designed API from the approved architecture (not extracted from code).
-paths: {}
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate; returns an opaque session token in the body. Generic
+        failure message that does not reveal whether the emai
+      description: Authenticate; returns an opaque session token in the body. Generic
+        failure message that does not reveal whether the email exists.
+      operationId: post_auth_login
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ email, password }'
+      responses:
+        '200':
+          description: 200 { token, expires_at } or 401 { message }
+  /auth/logout:
+    post:
+      summary: Revoke the current session server-side.
+      description: Revoke the current session server-side.
+      operationId: post_auth_logout
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: empty
+      responses:
+        '200':
+          description: '204'
+      security:
+      - bearerAuth: []
+  /auth/signup:
+    post:
+      summary: Create an organiser account; rejects an already-registered email and
+        invalid email/password, naming the field to correct
+      description: Create an organiser account; rejects an already-registered email
+        and invalid email/password, naming the field to correct.
+      operationId: post_auth_signup
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ email, password }'
+      responses:
+        '200':
+          description: 201 { id, email } or 400 { field, message } or 409 { message
+            }
+  /events:
+    get:
+      summary: List only the signed-in organiser's events with name, date, place,
+        max guests and current RSVP count.
+      description: List only the signed-in organiser's events with name, date, place,
+        max guests and current RSVP count.
+      operationId: get_events
+      parameters: []
+      responses:
+        '200':
+          description: 200 [ { id, name, event_date, place, max_guests, rsvp_count,
+            status } ]
+      security:
+      - bearerAuth: []
+    post:
+      summary: Create an event owned by the caller and generate its unique public
+        RSVP link; rejects missing fields or a non-positive m
+      description: Create an event owned by the caller and generate its unique public
+        RSVP link; rejects missing fields or a non-positive max_guests.
+      operationId: post_events
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ name, event_date, place, max_guests }'
+      responses:
+        '200':
+          description: 201 { id, public_token, ... } or 400 { field, message }
+      security:
+      - bearerAuth: []
+  /events/{id}:
+    get:
+      summary: Event details plus guest list and live count; refused if the caller
+        does not own it.
+      description: Event details plus guest list and live count; refused if the caller
+        does not own it.
+      operationId: get_events_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 200 { event, guests:[{id,name,email}], rsvp_count } or 403/404
+      security:
+      - bearerAuth: []
+    patch:
+      summary: Edit name, date, place or max guests; lowering max below current guest
+        count is rejected and no guests are auto-removed.
+      description: Edit name, date, place or max guests; lowering max below current
+        guest count is rejected and no guests are auto-removed.
+      operationId: patch_events_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ name?, event_date?, place?, max_guests? }'
+      responses:
+        '200':
+          description: 200 { event } or 400/409 { message } or 403/404
+      security:
+      - bearerAuth: []
+    delete:
+      summary: Delete the event and cascade-delete all its guest records (GDPR-style
+        removal); its public link stops resolving.
+      description: Delete the event and cascade-delete all its guest records (GDPR-style
+        removal); its public link stops resolving.
+      operationId: delete_events_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 204 or 403/404
+      security:
+      - bearerAuth: []
+  /events/{id}/close:
+    post:
+      summary: Close the event to new RSVPs; guest list and count stay visible to
+        the owner.
+      description: Close the event to new RSVPs; guest list and count stay visible
+        to the owner.
+      operationId: post_events_id_close
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: empty
+      responses:
+        '200':
+          description: 200 { status } or 403/404
+      security:
+      - bearerAuth: []
+  /events/{id}/guests.csv:
+    get:
+      summary: Export the event's guest list as CSV (name,email); an event with no
+        guests returns the header row only.
+      description: Export the event's guest list as CSV (name,email); an event with
+        no guests returns the header row only.
+      operationId: get_events_id_guests_csv
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 200 text/csv or 403/404
+      security:
+      - bearerAuth: []
+  /events/{id}/guests/{guestId}:
+    delete:
+      summary: Remove a guest, permanently deleting their name and email, decreasing
+        the count and reopening a spot.
+      description: Remove a guest, permanently deleting their name and email, decreasing
+        the count and reopening a spot.
+      operationId: delete_events_id_guests_guestid
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: guestId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 204 or 403/404
+      security:
+      - bearerAuth: []
+  /public/events/{token}:
+    get:
+      summary: Public RSVP form data for the event (name, date, place, open/closed,
+        full/not-full); never returns the guest list or cou
+      description: Public RSVP form data for the event (name, date, place, open/closed,
+        full/not-full); never returns the guest list or count.
+      operationId: get_public_events_token
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 200 { name, event_date, place, accepting } or 404
+  /public/events/{token}/rsvps:
+    post:
+      summary: Record a guest RSVP; validates name and email, enforces open status,
+        capacity in a transaction and per-event email uniqu
+      description: Record a guest RSVP; validates name and email, enforces open status,
+        capacity in a transaction and per-event email uniqueness, then triggers a
+        confirmation email.
+      operationId: post_public_events_token_rsvps
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ name, email }'
+      responses:
+        '200':
+          description: '201 { message } or 400 { field } or 409 { reason: full|duplicate|closed
+            }'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    organisers:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        password_hash:
+          type: string
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - email
+      - password_hash
+      - is_active
+      - created_at
+    sessions:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        organiser_id:
+          type: string
+          format: uuid
+        token_hash:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - organiser_id
+      - token_hash
+      - expires_at
+      - created_at
+    events:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        organiser_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        event_date:
+          type: string
+          format: date
+        place:
+          type: string
+        max_guests:
+          type: integer
+        public_token:
+          type: string
+        status:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - organiser_id
+      - name
+      - event_date
+      - place
+      - max_guests
+      - public_token
+      - status
+      - created_at
+    guests:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - event_id
+      - name
+      - email
+      - created_at
